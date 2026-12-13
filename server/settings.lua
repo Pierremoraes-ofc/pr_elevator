@@ -31,6 +31,7 @@ local function canManage(src)
     end
     return false
 end
+ElevatorSettings.canManage = canManage
 pr_lib.cache.set('pr_elevator:settings',snapshot())
 pr_lib.callback.register('pr_elevator:server:getSettings',function(src)
     return snapshot(),canManage(src)
@@ -49,3 +50,26 @@ pr_lib.callback.register('pr_elevator:server:saveSettings',function(src,value)
     TriggerClientEvent('pr_elevator:client:settings',-1,state)
     return true,state
 end)
+
+exports('CanOpenForgeBossPanel', function(source)
+    return GetInvokingResource() == 'forge-boss' and (canManage(source))
+end)
+
+local diagnosticCommands = {
+    prelevator_dui_status = { help = 'Inspect keypad DUI status' },
+    prelevator_dui_preview = { help = 'Preview keypad DUI' },
+    prelevator_dui_reset = { help = 'Reset keypad DUI' },
+    createkeypad = { help = 'Create a test keypad', code = true },
+    testkeypad = { help = 'Test a keypad', code = true },
+    prelevator_export_test = { help = 'Test elevator creator' },
+}
+for name, definition in pairs(diagnosticCommands) do
+    pr_lib.addCommand(name, {
+        help = definition.help, access = 'admin', ace = 'pr_elevator.admin',
+        canAccess = canManage, suggestionAccess = canManage,
+        params = definition.code and {{ name = 'code', type = 'string', optional = true }} or nil,
+    }, function(source, args)
+        if not canManage(source) then return end
+        TriggerClientEvent('pr_elevator:client:admin:' .. name, source, args.code)
+    end)
+end

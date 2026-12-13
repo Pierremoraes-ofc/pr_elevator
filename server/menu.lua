@@ -447,7 +447,8 @@ local function hasConfiguredCreatorAccess(access, groups)
     return not hasRestriction
 end
 
-pr_lib.callback.register('pr_elevator:server:canUseCreatorExport', function(source)
+local function canUseCreatorExport(source)
+    if type(source) ~= 'number' or source < 1 then return false end
     local cfg = PR.ExportCreatorMenu or {}
     if cfg.enabled == false then return false end
 
@@ -460,7 +461,13 @@ pr_lib.callback.register('pr_elevator:server:canUseCreatorExport', function(sour
 
     return (type(cfg.jobs) ~= 'table' or next(cfg.jobs) == nil)
         and (type(cfg.gangs) ~= 'table' or next(cfg.gangs) == nil)
-end)
+end
+
+pr_lib.callback.register('pr_elevator:server:canUseCreatorExport', canUseCreatorExport)
+
+local function canCreate(source)
+    return ElevatorSettings.canManage(source) or canUseCreatorExport(source)
+end
 
 local function getConfiguredKeycardItems(itemName)
     itemName = cleanAccessValue(itemName)
@@ -727,6 +734,7 @@ end)
 -- Eventos de Modificação do Banco de Dados
 RegisterNetEvent('pr_elevator:server:createElevator', function(name, elevatorType, job, jobGrade, password, accessKey, citizenid)
     local src = source
+    if not canCreate(src) then return end
 
     pr_lib.db.insert('INSERT INTO pr_elevator_elevator (name, type, job, job_grade, password, access_key, citizenid) VALUES (?, ?, ?, ?, ?, ?, ?)', {
         name, elevatorType, job, jobGrade, password, accessKey, citizenid
@@ -742,6 +750,7 @@ end)
 
 RegisterNetEvent('pr_elevator:server:deleteElevator', function(elevatorId)
     local src = source
+    if not ElevatorSettings.canManage(src) then return end
     pr_lib.db.execute('DELETE FROM pr_elevator_elevator WHERE id = ?', {elevatorId}, function(rowsChanged)
         TriggerClientEvent('pr_elevator:client:notify', src, lang('menu.title'), lang('menu.elevator_deleted'), 'success')
         TriggerClientEvent('pr_elevator:client:refreshElevators', -1)
@@ -750,6 +759,7 @@ end)
 
 RegisterNetEvent('pr_elevator:server:updateElevator', function(elevatorId, name)
     local src = source
+    if not ElevatorSettings.canManage(src) then return end
     pr_lib.db.execute('UPDATE pr_elevator_elevator SET name = ? WHERE id = ?', {name, elevatorId}, function(rowsChanged)
         if not dbWriteSucceeded(rowsChanged) then
             TriggerClientEvent('pr_elevator:client:notify', src, lang('menu.title'), lang('menu.update_failed'), 'error')
@@ -762,6 +772,7 @@ end)
 
 RegisterNetEvent('pr_elevator:server:createFloor', function(elevatorId, floorName, floorOrder, distance, themeColor, themeBackground, spawnCoords, interactCoords, accessType, accessJob, accessJobGrade, accessPassword, accessKey, accessItem, accessCitizenid)
     local src = source
+    if not canCreate(src) then return end
     local spawnJson = json.encode(spawnCoords)
     local interactJson = json.encode(interactCoords)
     accessType = accessType or 'public'
@@ -781,6 +792,7 @@ end)
 
 RegisterNetEvent('pr_elevator:server:deleteFloor', function(floorId)
     local src = source
+    if not ElevatorSettings.canManage(src) then return end
     pr_lib.db.execute('DELETE FROM pr_elevator_floor WHERE id = ?', {floorId}, function(rowsChanged)
         TriggerClientEvent('pr_elevator:client:notify', src, lang('menu.title'), lang('menu.floor_deleted'), 'success')
         TriggerClientEvent('pr_elevator:client:refreshElevators', -1)
@@ -789,6 +801,7 @@ end)
 
 RegisterNetEvent('pr_elevator:server:updateFloor', function(floorId, elevatorId, floorName, floorOrder, distance, themeColor, themeBackground, spawnCoords, interactCoords, accessType, accessJob, accessJobGrade, accessPassword, accessKey, accessItem, accessCitizenid, targetSwapFloorId, oldFloorOrder)
     local src = source
+    if not ElevatorSettings.canManage(src) then return end
     local spawnJson = json.encode(spawnCoords)
     local interactJson = json.encode(interactCoords)
     accessType = accessType or 'public'
@@ -825,7 +838,13 @@ end)
 
 RegisterNetEvent('pr_elevator:server:giveKeycard', function(itemName, accessKey)
     local src = source
+    if not canCreate(src) then return end
     local item = itemName or PR.keycardItem or 'elevator_card'
+    local configured = false
+    for _, name in ipairs(getConfiguredKeycardItems()) do
+        if item == name then configured = true; break end
+    end
+    if not configured or type(accessKey) ~= 'string' or not accessKey:match('%S') then return end
     local count = 1
     local metadata = {
         acesso = accessKey,

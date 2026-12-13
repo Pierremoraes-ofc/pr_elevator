@@ -847,11 +847,12 @@ RegisterNetEvent('pr_elevator:client:openCreatorMenu', function(context)
     ExportCreatorMenu(context)
 end)
 
-RegisterCommand('prelevator_export_test', function()
+RegisterNetEvent('pr_elevator:client:admin:prelevator_export_test', function()
+    if source ~= 65535 then return end
     ExportCreatorMenu({
         title = lang('menu.creator_test')
     })
-end, false)
+end)
 
 exports('OpenCreatorMenu', ExportCreatorMenu)
 exports('OpenCreateElevatorMenu', ExportCreateElevatorMenu)

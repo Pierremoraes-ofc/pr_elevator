@@ -266,7 +266,8 @@ RegisterNUICallback('keypadDuiReady', function(_, cb)
     SyncKeypadDui(2)
 end)
 
-RegisterCommand('prelevator_dui_status', function()
+RegisterNetEvent('pr_elevator:client:admin:prelevator_dui_status', function()
+    if source ~= 65535 then return end
     print((lang('debug.dui_status')):format(
         tostring(duiHandle~=nil), tostring(duiPageReady), tostring(duiHandle and duiHandle.active),
         txReplaceDict, txReplaceName, tostring(duiHandle and duiHandle.url)))
@@ -277,10 +278,11 @@ RegisterCommand('prelevator_dui_status', function()
         tostring(available), tostring(model), tostring(propHash),
         tostring(duiHandle and duiHandle.txd), tostring(duiHandle and duiHandle.txn),
         tostring(duiHandle and duiHandle.runtimeTxd), tostring(duiHandle and duiHandle.txdObject)))
-end, false)
+end)
 
 -- Preview the same runtime texture without changing input or saved placement.
-RegisterCommand('prelevator_dui_preview', function()
+RegisterNetEvent('pr_elevator:client:admin:prelevator_dui_preview', function()
+    if source ~= 65535 then return end
     if duiPreviewActive then return end
     if not duiHandle or not duiHandle.active then
         print(lang('debug.preview_open'))
@@ -299,7 +301,7 @@ RegisterCommand('prelevator_dui_preview', function()
         if instance.active then instance:stopSprite() end
         duiPreviewActive = false
     end)
-end, false)
+end)
 
 local function NotifyKeypad(description, notifyType)
     if not notifyKeypadActions then return end
@@ -737,7 +739,8 @@ function ResetToDefaultCam()
     end
 end
 
-RegisterCommand('prelevator_dui_reset', function()
+RegisterNetEvent('pr_elevator:client:admin:prelevator_dui_reset', function()
+    if source ~= 65535 then return end
     ResetToDefaultCam()
     SetNuiFocus(false, false)
     SetNuiFocusKeepInput(false)
@@ -750,7 +753,7 @@ RegisterCommand('prelevator_dui_reset', function()
         action = 'MOUSE',
         value = false
     })
-end, false)
+end)
 
 function PlayKeypadSound(sType)
     local sounds = {
@@ -868,19 +871,21 @@ function HighlightButton(buttonId)
     end
 end
 
-RegisterCommand('createkeypad', function(source, args)
+RegisterNetEvent('pr_elevator:client:admin:createkeypad', function(code)
+    if source ~= 65535 then return end
 
     CreateDUI()
     DeleteKeypad(keypadHandle)
     keypadHandle = CreateKeypad(212.12, 1168.74, 227.5, 283.88)
-    SetKeypadPasscode(args[1])
+    SetKeypadPasscode(code)
     print(lang('debug.test_code'))
 	
-end, false)
+end)
 
-RegisterCommand('testkeypad', function(source, args)
-    CreateTestKeypad(args[1])
-end, false)
+RegisterNetEvent('pr_elevator:client:admin:testkeypad', function(code)
+    if source ~= 65535 then return end
+    CreateTestKeypad(code)
+end)
 
 exports('CreateDUI', CreateDUI)
 exports('CreateKeypad', CreateKeypad)

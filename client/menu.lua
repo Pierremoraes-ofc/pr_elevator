@@ -1,5 +1,6 @@
 -- criaçao do menu de elevadores e andares
 local lang = pr_lib.locale()
+local bossContext
 
 print(lang('debug.locale_client', lang:locale()))
 --  verificações importantes ao iniciar o script.
@@ -26,9 +27,42 @@ RegisterNetEvent('pr_elevator:client:notify', function(title, description, notif
     notify(title, description, notifyType)
 end)
 
+local notifyGame = notify
+local function notify(title, description, kind)
+    if bossContext and bossContext.active() and bossContext.notify(description, kind) then return end
+    notifyGame(title, description, kind)
+end
+
 -- Declarações locais para navegação do menu
 local OpenManageMenu
 local manageParent,manageParentResource
+
+local classic = {
+    registerContext = function(...) return pr_lib.menu.RegisterContext(...) end,
+    showContext = function(...) return pr_lib.menu.ShowContext(...) end,
+    inputDialog = function(...) return pr_lib.menu.InputDialog(...) end,
+    alertDialog = function(...) return pr_lib.menu.AlertDialog(...) end,
+    world = function(fn, ...) return fn(...) end,
+}
+
+local ui = setmetatable({}, { __index = function(_, key)
+    return bossContext and bossContext.active() and bossContext[key] or classic[key]
+end })
+
+exports('ForgeBossAdminContext', function(packet, publish)
+    if GetInvokingResource() ~= 'forge-boss' then return { error = 'no_permission' } end
+    if not bossContext then
+        local create = pr_lib.load('@forge-boss/context_adapter', nil, true)
+        bossContext = create('pr_elevator', function() manageParent, manageParentResource = nil, nil; OpenManageMenu() end, '_')
+    end
+    return bossContext.handle(packet, publish)
+end)
+
+local function runMenu(fn)
+    if bossContext and bossContext.active() then return fn() end
+    CreateThread(fn)
+end
+
 local OpenElevatorListMenu
 local OpenElevatorControlMenu
 local OpenFloorListMenu
@@ -557,13 +591,13 @@ end
 
 -- Menu Principal de Gerenciamento
 OpenManageMenu = function()
-    CreateThread(function()
+    runMenu(function()
         local _,allowed=pr_lib.callback.await('pr_elevator:server:getSettings',false)
         if not allowed then
             notify(lang('menu.title'),lang('menu.settings_denied'),'error')
             return
         end
-        pr_lib.menu.RegisterContext({
+        ui.registerContext({
             id = 'pr_elevator_manage_menu',
             title = lang('menu.title'),
             menu = manageParent,
@@ -572,7 +606,7 @@ OpenManageMenu = function()
                 {
                     title = lang('menu.settings'),
                     icon = 'gear',
-                    onSelect = function() OpenElevatorSettingsMenu(OpenManageMenu) end
+                    onSelect = function() OpenElevatorSettingsMenu(OpenManageMenu, ui, runMenu, notify) end
                 },
                 {
                     title = lang('menu.manage_elevators'),
@@ -604,13 +638,13 @@ OpenManageMenu = function()
                 }
             }
         })
-        pr_lib.menu.ShowContext('pr_elevator_manage_menu')
+        ui.showContext('pr_elevator_manage_menu')
     end)
 end
 
 -- Listagem de Elevadores
 OpenElevatorListMenu = function()
-    CreateThread(function()
+    runMenu(function()
         local elevators = pr_lib.callback.await('pr_elevator:server:getElevators')
         if not elevators or #elevators == 0 then
             notify(lang('menu.title'), lang('menu.no_elevators'), 'error')
@@ -636,20 +670,20 @@ OpenElevatorListMenu = function()
             end
         })
 
-        pr_lib.menu.RegisterContext({
+        ui.registerContext({
             id = 'pr_elevator_list_menu',
             title = lang('menu.elevator_list'),
             menu = 'pr_elevator_manage_menu',
             options = options
         })
-        pr_lib.menu.ShowContext('pr_elevator_list_menu')
+        ui.showContext('pr_elevator_list_menu')
     end)
 end
 
 -- Controle de um Elevador Específico
 OpenElevatorControlMenu = function(el)
-    CreateThread(function()
-        pr_lib.menu.RegisterContext({
+    runMenu(function()
+        ui.registerContext({
             id = 'pr_elevator_control_menu',
             title = el.name,
             menu = 'pr_elevator_list_menu',
@@ -672,7 +706,7 @@ OpenElevatorControlMenu = function(el)
                     title = lang('menu.delete_elevator'),
                     icon = 'trash',
                     onSelect = function()
-                        local confirm = pr_lib.menu.AlertDialog({
+                        local confirm = ui.alertDialog({
                             header = lang('menu.delete_elevator'),
                             content = lang('menu.delete_elevator_confirm') .. '\n' .. lang('menu.delete_elevator_desc'),
                             cancel = true
@@ -692,13 +726,13 @@ OpenElevatorControlMenu = function(el)
                 }
             }
         })
-        pr_lib.menu.ShowContext('pr_elevator_control_menu')
+        ui.showContext('pr_elevator_control_menu')
     end)
 end
 
 OpenElevatorEditInputDialog = function(el)
-    CreateThread(function()
-        local input = pr_lib.menu.InputDialog(lang('menu.edit_elevator') .. " - " .. (el.name or el.id), {
+    runMenu(function()
+        local input = ui.inputDialog(lang('menu.edit_elevator') .. " - " .. (el.name or el.id), {
             {type = 'input', label = lang('menu.form_name'), description = lang('menu.desc_name'), default = el.name, required = true},
         })
 
@@ -722,7 +756,7 @@ end
 
 -- Listagem de Andares
 OpenFloorListMenu = function(el)
-    CreateThread(function()
+    runMenu(function()
         local floors = pr_lib.callback.await('pr_elevator:server:getFloors', false, el.id)
         local options = {}
 
@@ -769,20 +803,20 @@ OpenFloorListMenu = function(el)
             end
         })
 
-        pr_lib.menu.RegisterContext({
+        ui.registerContext({
             id = 'pr_elevator_floor_list_menu',
             title = lang('menu.floor_list'):format(el.name),
             menu = 'pr_elevator_control_menu',
             options = options
         })
-        pr_lib.menu.ShowContext('pr_elevator_floor_list_menu')
+        ui.showContext('pr_elevator_floor_list_menu')
     end)
 end
 
 -- Controle de um Andar Específico
 OpenFloorControlMenu = function(el, fl)
-    CreateThread(function()
-        pr_lib.menu.RegisterContext({
+    runMenu(function()
+        ui.registerContext({
             id = 'pr_elevator_floor_control_menu',
             title = lang('menu.floor_detail'):format(fl.floor, fl.name),
             menu = 'pr_elevator_floor_list_menu',
@@ -824,7 +858,7 @@ OpenFloorControlMenu = function(el, fl)
                     title = lang('menu.delete_floor'),
                     icon = 'trash',
                     onSelect = function()
-                        local confirm = pr_lib.menu.AlertDialog({
+                        local confirm = ui.alertDialog({
                             header = lang('menu.delete_floor'),
                             content = lang('menu.delete_floor_confirm'),
                             cancel = true
@@ -844,14 +878,14 @@ OpenFloorControlMenu = function(el, fl)
                 }
             }
         })
-        pr_lib.menu.ShowContext('pr_elevator_floor_control_menu')
+        ui.showContext('pr_elevator_floor_control_menu')
     end)
 end
 
 -- Formulário de Criação de Elevador
 CreateElevatorMenu = function()
-    CreateThread(function()
-        local input = pr_lib.menu.InputDialog(lang('menu.create_elevator'), {
+    runMenu(function()
+        local input = ui.inputDialog(lang('menu.create_elevator'), {
             {type = 'input', label = lang('menu.form_name'), description = lang('menu.desc_name'), required = true},
         })
 
@@ -874,7 +908,7 @@ end
 
 -- Formulário de Criação de Andar
 CreateFloorMenu = function()
-    CreateThread(function()
+    runMenu(function()
         -- 1. Obter a lista de elevadores para seleção inicial
         local elevators = pr_lib.callback.await('pr_elevator:server:getElevators')
         if not elevators or #elevators == 0 then
@@ -904,19 +938,19 @@ CreateFloorMenu = function()
         })
 
         -- Registrar e mostrar o menu de seleção do elevador
-        pr_lib.menu.RegisterContext({
+        ui.registerContext({
             id = 'pr_elevator_select_for_floor',
             title = lang('menu.select_elevator'),
             menu = 'pr_elevator_manage_menu',
             options = elevatorOptions
         })
-        pr_lib.menu.ShowContext('pr_elevator_select_for_floor')
+        ui.showContext('pr_elevator_select_for_floor')
     end)
 end
 
 -- Diálogo de Detalhes do Andar para o Elevador Selecionado
 OpenFloorDetailsInputDialog = function(el, presetSpawn, presetInteract)
-    CreateThread(function()
+    runMenu(function()
         local floors = pr_lib.callback.await('pr_elevator:server:getFloors', false, el.id)
         local usedOrders = {}
         if floors then
@@ -951,44 +985,40 @@ OpenFloorDetailsInputDialog = function(el, presetSpawn, presetInteract)
         local keycardItemOptions = buildKeycardItemOptions()
 
         if not spawnStr or not interactStr then
-            -- 1. Prompt player to stand at spawn point
-            local ped = PlayerPedId()
-            pr_lib.showTextUI(lang('menu.textui_position_spawn') or "Posicione-se onde será o spawn do andar e pressione ~g~[E]~s~ para marcar ou ~r~[BACKSPACE]~s~ para cancelar")
-            
-            local spawnCoords = nil
-            local spawnHeading = nil
-            
-            while true do
-                Wait(0)
-                if IsControlJustReleased(0, 38) then -- E
-                    spawnCoords = GetEntityCoords(ped)
-                    spawnHeading = GetEntityHeading(ped)
-                    break
-                elseif IsControlJustReleased(0, 177) or IsControlJustReleased(0, 202) then -- Backspace / ESC
-                    pr_lib.hideTextUI()
-                    CreateFloorMenu()
-                    return
-                end
-            end
-            
-            pr_lib.hideTextUI()
-            spawnStr = string.format("%.2f, %.2f, %.2f, %.2f", spawnCoords.x, spawnCoords.y, spawnCoords.z, spawnHeading)
-            
-            -- Wait a brief moment to avoid E key press carrying over
-            Wait(200)
-            
-            -- 2. Position the DUI keypad prop with pr_bridge gizmo
-            local interactPayload = captureDuiInteractPlacement()
-            if not interactPayload then
-                CreateFloorMenu()
-                return
-            end
+            local markedSpawn, interactPayload = ui.world(function()
+                -- 1. Prompt player to stand at spawn point
+                local ped = PlayerPedId()
+                pr_lib.showTextUI(lang('menu.textui_position_spawn') or "Posicione-se onde será o spawn do andar e pressione ~g~[E]~s~ para marcar ou ~r~[BACKSPACE]~s~ para cancelar")
 
+                local spawnCoords = nil
+                local spawnHeading = nil
+
+                while true do
+                    Wait(0)
+                    if IsControlJustReleased(0, 38) then -- E
+                        spawnCoords = GetEntityCoords(ped)
+                        spawnHeading = GetEntityHeading(ped)
+                        break
+                    elseif IsControlJustReleased(0, 177) or IsControlJustReleased(0, 202) then -- Backspace / ESC
+                        pr_lib.hideTextUI()
+                        return
+                    end
+                end
+
+                pr_lib.hideTextUI()
+                -- Wait a brief moment to avoid E key press carrying over
+                Wait(200)
+
+                -- 2. Position the DUI keypad prop with pr_bridge gizmo
+                return string.format("%.2f, %.2f, %.2f, %.2f", spawnCoords.x, spawnCoords.y, spawnCoords.z, spawnHeading), captureDuiInteractPlacement()
+            end)
+            if not markedSpawn or not interactPayload then return CreateFloorMenu() end
+            spawnStr = markedSpawn
             interactStr = formatInteractInput(interactPayload)
             local interactInputStr = interactStr
             interactStr = formatInteractSummary(interactPayload)
             -- 3. Confirm both coordinates using AlertDialog
-            local confirm = pr_lib.menu.AlertDialog({
+            local confirm = ui.alertDialog({
                 header = lang('menu.confirm_coords_header') or "Confirmar Coordenadas",
                 content = (lang('menu.confirm_coords_content') or "Deseja confirmar as coordenadas marcadas?\n\nSpawn: %s\nInteração: %s"):format(spawnStr, interactStr),
                 cancel = true
@@ -1001,7 +1031,7 @@ OpenFloorDetailsInputDialog = function(el, presetSpawn, presetInteract)
             interactStr = interactInputStr
         end
 
-        local input = pr_lib.menu.InputDialog(lang('menu.create_floor') .. " - " .. el.name, {
+        local input = ui.inputDialog(lang('menu.create_floor') .. " - " .. el.name, {
             {type = 'select', label = lang('menu.form_floor_name'), description = lang('menu.desc_floor_name'), options = floorNameOptions, default = 'T', required = true},
             {type = 'select', label = lang('menu.form_floor_order'), description = lang('menu.desc_floor_order'), options = orderOptions, default = orderOptions[1].value, required = true},
             {type = 'number', label = lang('menu.form_distance'), description = lang('menu.desc_distance'), default = 2.0},
@@ -1065,7 +1095,7 @@ end
 
 -- Diálogo de Edição de Detalhes do Andar
 OpenFloorDuiPlacementEditor = function(el, fl)
-    CreateThread(function()
+    runMenu(function()
         local floors = pr_lib.callback.await('pr_elevator:server:getFloors', false, el.id)
         local currentFloorData = fl
 
@@ -1085,7 +1115,7 @@ OpenFloorDuiPlacementEditor = function(el, fl)
             return
         end
 
-        local interactPayload = captureDuiInteractPlacement(currentFloorData.interact_coords)
+        local interactPayload = ui.world(captureDuiInteractPlacement, currentFloorData.interact_coords)
         if not interactPayload then
             OpenFloorControlMenu(el, currentFloorData)
             return
@@ -1120,7 +1150,7 @@ OpenFloorDuiPlacementEditor = function(el, fl)
 end
 
 OpenFloorEditInputDialog = function(el, fl)
-    CreateThread(function()
+    runMenu(function()
         local floors = pr_lib.callback.await('pr_elevator:server:getFloors', false, el.id)
         local usedOrders = {}
         local currentFloorData = nil
@@ -1164,7 +1194,7 @@ OpenFloorEditInputDialog = function(el, fl)
         local jobOptions = buildJobOptions(pr_lib.callback.await('pr_elevator:server:getJobsList'))
         local keycardItemOptions = buildKeycardItemOptions()
 
-        local input = pr_lib.menu.InputDialog(lang('menu.edit_floor') .. " - " .. currentFloorData.name, {
+        local input = ui.inputDialog(lang('menu.edit_floor') .. " - " .. currentFloorData.name, {
             {type = 'select', label = lang('menu.form_floor_name'), description = lang('menu.desc_floor_name'), options = floorNameOptions, default = currentFloorData.name or 'T', required = true},
             {type = 'select', label = lang('menu.form_floor_order'), description = lang('menu.desc_floor_order'), options = orderOptions, default = currentFloorData.floor, required = true},
             {type = 'number', label = lang('menu.form_distance'), description = lang('menu.desc_distance'), default = currentFloorData.distance or 2.0},
@@ -1235,7 +1265,7 @@ OpenFloorEditInputDialog = function(el, fl)
         end
 
         if targetSwapFloorId then
-            local confirm = pr_lib.menu.AlertDialog({
+            local confirm = ui.alertDialog({
                 header = lang('menu.swap_floors_header'),
                 content = lang('menu.swap_floors_confirm'):format(floorOrder, targetSwapFloorName, floorOrder, targetSwapFloorName, currentFloorData.floor),
                 cancel = true
@@ -1255,7 +1285,7 @@ end
 
 -- Formulário de Criação de Item (Cartão)
 CreateItemMenu = function()
-    CreateThread(function()
+    runMenu(function()
         local items = getConfiguredItemList()
         local options = {}
 
@@ -1270,7 +1300,7 @@ CreateItemMenu = function()
                         { label = lang('menu.item'), value = item }
                     },
                     onSelect = function()
-                        local input = pr_lib.menu.InputDialog(lang('menu.create_item'), {
+                        local input = ui.inputDialog(lang('menu.create_item'), {
                             {type = 'input', label = lang('menu.form_keycard_access_key'), description = lang('menu.desc_access_key'), required = true},
                         })
 
@@ -1299,18 +1329,19 @@ CreateItemMenu = function()
             end
         }
 
-        pr_lib.menu.RegisterContext({
+        ui.registerContext({
             id = 'pr_elevator_keycard_item_menu',
             title = lang('menu.create_item'),
             menu = 'pr_elevator_manage_menu',
             options = options
         })
-        pr_lib.menu.ShowContext('pr_elevator_keycard_item_menu')
+        ui.showContext('pr_elevator_keycard_item_menu')
     end)
 end
 
 --  Teclas de atalho para abrir o Menu.
 exports('OpenAdminMenu',function(parent,resource)
+    if bossContext and bossContext.active() then return false end
     manageParent=type(parent)=='string' and parent or nil
     manageParentResource=manageParent and (type(resource)=='string' and resource or GetInvokingResource()) or nil
     OpenManageMenu()
@@ -1321,6 +1352,7 @@ pr_lib.addKeybind({
     description = lang('menu.elevator_keybind_description'),
     defaultKey = PR.keyBinds,
     onPressed = function(self)
+        if bossContext and bossContext.active() then return end
         manageParent,manageParentResource=nil,nil
         OpenManageMenu()
     end,
